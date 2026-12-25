@@ -220,3 +220,30 @@ stream key yang sama.
 
 Bila kamera yang sedang tayang putus, program otomatis pindah ke kamera
 lain yang masih online, atau ke scene Segera kembali bila semua putus.
+
+### Ornamen, efek, dan video iklan (ala OBS/vMix)
+
+Dari halaman `/kontrol` juga bisa:
+
+- **Ornamen yang bisa digeser**: tombol **+ Teks** dan **+ Gambar**
+  (upload png/jpg/webp/gif, maks 5 MB) menambahkan layer di atas layar
+  Program. Seret ornamennya langsung di layar Program (mouse/sentuh),
+  atur ukuran dan opacity, tampil/sembunyi, atau hapus dari panel yang
+  muncul saat ornamen dipilih. Posisi relatif terhadap frame 1280x720,
+  jadi sama persis di output live. Perubahan diterapkan ke program saat
+  seretan dilepas / pengaturan selesai; saat live gambar membeku
+  1-3 detik karena program disusun ulang, sama seperti ganti layout.
+- **Efek video**: pilihan Normal, Cerah, Kontras, Hitam Putih, Sepia,
+  Dingin, Hangat. Diterapkan ke output program (termasuk iklan),
+  menggantinya saat live juga menyusun ulang program 1-3 detik.
+- **Video iklan**: tombol **Upload iklan** (mp4/webm/mov, maks 100 MB),
+  lalu **Putar iklan** menayangkannya sebagai sumber program penuh
+  berulang (loop) beserta audionya, **Kembali kamera** untuk balik.
+  Bila centang **Iklan otomatis saat semua kamera putus** aktif dan
+  semua kamera putus di tengah live, program otomatis pindah ke video
+  iklan menggantikan scene Segera kembali; begitu ada kamera kembali
+  online, program kembali ke kamera/layout sebelumnya.
+
+File upload dan pengaturan ornamen/efek/iklan tersimpan di folder
+`uploads/` di server (sudah masuk `.gitignore`, jangan di-commit).
+Semua endpoint upload dan pengaturan wajib token yang sama.

@@ -129,3 +129,19 @@ uji HP beneran dan pemasangan ke VPS belum dilakukan.
 Keputusan 25 Desember 2026 malam: perbaikan switcher diuji di lokal dulu,
 tidak memikirkan VPS yang sekarang. Nanti kemungkinan dibuat VPS baru yang
 khusus untuk live cloud ini, terpisah dari sandbox HR-App.
+
+## Ornamen, efek, video iklan
+
+Atas permintaan arib (26 Desember 2026 dini hari), halaman kontrol
+switcher ditambah kemampuan ala OBS/vMix, tetap di `server.js` yang sama
+dan design clean tombol kecil: ornamen teks/gambar yang bisa digeser di
+layar Program (posisi relatif frame, ukuran, opacity, tampil/sembunyi,
+hapus; diterapkan saat drag selesai, live membeku 1-3 detik), preset
+efek video (Normal/Cerah/Kontras/Hitam Putih/Sepia/Dingin/Hangat), dan
+video iklan upload yang bisa diputar manual loop beserta audio, atau
+otomatis menggantikan scene Segera kembali saat semua kamera putus dan
+kembali ke kamera saat ada yang online lagi. Upload tersimpan di
+`uploads/` (di-.gitignore), semua endpoint wajib token. Teruji lokal
+dengan kamera palsu: ornamen+efek terbukti ada di frame output, fallback
+semua kamera putus ke iklan dan kembali lagi jalan. Belum diuji HP
+beneran, belum dipasang ke VPS.
