@@ -85,6 +85,11 @@ const page = `<!doctype html>
   <button id="torch" title="Senter" aria-label="Senter"><svg viewBox="0 0 24 24"><path d="M9 2h6l1 7H8z"/><path d="M8 9h8v3l-2 2v8H10v-8L8 12z"/></svg></button>
   <button id="scene" title="Scene segera kembali" aria-label="Scene segera kembali"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg></button>
   <button id="dark" title="Layar gelap" aria-label="Layar gelap"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  <select id="slot" title="Slot kamera" aria-label="Slot kamera">
+    <option value="1">Kamera 1</option><option value="2">Kamera 2</option>
+    <option value="3">Kamera 3</option><option value="4">Kamera 4</option>
+    <option value="5">Kamera 5</option>
+  </select>
   <select id="dest" title="Tujuan live" aria-label="Tujuan live">${DESTINATIONS.map(d => '<option value="' + d.id + '">' + d.name.replace(/</g, '') + '</option>').join('')}${DESTINATIONS.length > 1 ? '<option value="semua">Semua tujuan</option>' : ''}</select>
   <select id="mode" title="Mode kualitas" aria-label="Mode kualitas">
     <option value="smooth">Smooth</option>
@@ -110,6 +115,7 @@ const darkBtn = document.getElementById('dark');
 const darkOverlay = document.getElementById('darkOverlay');
 const modeSel = document.getElementById('mode');
 const destSel = document.getElementById('dest');
+const slotSel = document.getElementById('slot');
 const statsEl = document.getElementById('stats');
 const meterEl = document.getElementById('meter');
 const warnEl = document.getElementById('warn');
@@ -125,6 +131,7 @@ let recorder = null;
 let socket = null;
 let facingMode = 'user';
 let liveDesired = false;
+let recorderGen = 0;
 let suppressReconnect = false;
 let muted = false;
 let torchOn = false;
@@ -236,14 +243,18 @@ function startLive() {
   const mySocket = socket;
 
   socket.onopen = () => {
-    socket.send(JSON.stringify({ type: 'start', mimeType, mode, dest: destSel.value }));
+    socket.send(JSON.stringify({ type: 'start', mimeType, mode, dest: destSel.value, slot: Number(slotSel.value) }));
     recorder = new MediaRecorder(stream, {
       mimeType: mimeType || undefined,
       videoBitsPerSecond: MODES[mode],
       audioBitsPerSecond: 128000
     });
+    let headerSent = false;
+    const gen = ++recorderGen;
     recorder.ondataavailable = async event => {
+      if (gen !== recorderGen) return;
       if (event.data.size && socket.readyState === WebSocket.OPEN) {
+        if (!headerSent) { socket.send(JSON.stringify({ type: 'header' })); headerSent = true; }
         bytesSent += event.data.size;
         socket.send(await event.data.arrayBuffer());
       }
@@ -251,7 +262,7 @@ function startLive() {
     recorder.start(mode === 'smooth' ? 100 : 250);
     startBtn.disabled = true;
     stopBtn.disabled = false;
-    setStatus('Mengirim ke server mode ' + mode + ' (' + (mimeType || 'format bawaan browser') + '). Tunggu pratinjau di YouTube Studio.');
+    setStatus('Masuk slot kamera ' + slotSel.value + ' mode ' + mode + '. Atur live dari halaman /kontrol di laptop/HP kontrol.');
     clearInterval(statsTimer);
     let lastBytes = bytesSent, lastAt = Date.now();
     statsTimer = setInterval(() => {
@@ -268,7 +279,46 @@ function startLive() {
       warnEl.textContent = warns.join(' ');
     }, 1000);
   };
-  socket.onmessage = event => setStatus(String(event.data));
+  socket.onmessage = event => {
+    try {
+      const msg = JSON.parse(String(event.data));
+      if (msg.type === 'restart') {
+        // Server menyusun ulang program: mulai recorder baru agar header stream terkirim lagi.
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
+        setTimeout(() => {
+          if (!liveDesired || socket.readyState !== WebSocket.OPEN) return;
+          recorder = new MediaRecorder(stream, {
+            mimeType: mimeType || undefined,
+            videoBitsPerSecond: MODES[mode],
+            audioBitsPerSecond: 128000
+          });
+          let headerSent2 = false;
+          const gen2 = ++recorderGen;
+          recorder.ondataavailable = async e => {
+            if (gen2 !== recorderGen) return;
+            if (e.data.size && socket.readyState === WebSocket.OPEN) {
+              if (!headerSent2) { socket.send(JSON.stringify({ type: 'header' })); headerSent2 = true; }
+              bytesSent += e.data.size;
+              socket.send(await e.data.arrayBuffer());
+            }
+          };
+          recorder.start(mode === 'smooth' ? 100 : 250);
+        }, 250);
+        return;
+      }
+    } catch (_) {}
+    setStatus(String(event.data));
+  };
+  clearInterval(window.__snapTimer);
+  window.__snapTimer = setInterval(() => {
+    if (!stream || socket.readyState !== WebSocket.OPEN) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 320; c.height = 180;
+      c.getContext('2d').drawImage(preview, 0, 0, 320, 180);
+      socket.send(JSON.stringify({ type: 'snapshot', img: c.toDataURL('image/jpeg', 0.6) }));
+    } catch (_) {}
+  }, 1000);
   socket.onerror = () => setStatus('Koneksi ke server gagal. Cek token dan tunnel.');
   socket.onclose = () => {
     if (socket !== mySocket) return;
@@ -406,18 +456,356 @@ window.addEventListener('resize', () => {
 </body>
 </html>`;
 
+// ===== Switcher 5 slot kamera =====
+// HP kamera masuk ke slot 1-5 lewat /kamera. Halaman /kontrol (laptop/HP
+// kontrol terpisah) mengatur layout, kamera utama, mic, tujuan, dan mode.
+// Server menggabungkan kamera terpilih dengan ffmpeg lalu mengirim ke tujuan.
+const cams = new Map(); // slot -> { ws, mime, snapshot, writer, lastSeen }
+const program = {
+  running: false, layout: 'full', main: 1, mic: 1,
+  dest: DESTINATIONS[0].id, mode: 'keramaian', ffmpeg: null, startedAt: 0
+};
+const PRESETS = {
+  smooth: { w: 1280, h: 720, preset: 'ultrafast', bitrate: '3000k', smooth: true },
+  normal: { w: 1280, h: 720, preset: 'superfast', bitrate: '4500k' },
+  keramaian: { w: 1280, h: 720, preset: 'ultrafast', bitrate: '3000k' },
+  ringan: { w: 960, h: 540, preset: 'ultrafast', bitrate: '1800k' }
+};
+function onlineSlots() { return [...cams.keys()].sort((a, b) => a - b); }
+function fifoPath(slot) { return '/tmp/livecloud-cam' + slot + '.fifo'; }
+function ensureFifo(slot) {
+  try { fs.unlinkSync(fifoPath(slot)); } catch (_) {}
+  require('child_process').execFileSync('mkfifo', [fifoPath(slot)]);
+}
+function stopProgram() {
+  if (program.ffmpeg && !program.ffmpeg.killed) {
+    try { program.ffmpeg.kill('SIGTERM'); } catch (_) {}
+  }
+  program.ffmpeg = null;
+  program.running = false;
+  for (const cam of cams.values()) {
+    if (cam.writer) { try { cam.writer.destroy(); } catch (_) {} cam.writer = null; }
+  }
+}
+function layoutSlots() {
+  const online = onlineSlots();
+  const main = online.includes(program.main) ? program.main : online[0];
+  const others = online.filter(s => s !== main);
+  if (program.layout === 'scene') return { main, slots: [] };
+  if (program.layout === 'full') return { main, slots: main ? [main] : [] };
+  if (program.layout === 'pip' || program.layout === 'side') {
+    return { main, slots: [main, others[0]].filter(Boolean) };
+  }
+  // grid: kamera utama dulu, lalu sisanya, maksimal 5
+  return { main, slots: [main, ...others].filter(Boolean).slice(0, 5) };
+}
+function buildFilter(slots, main, cfg, overlayIndex) {
+  const W = cfg.w, H = cfg.h;
+  const parts = [];
+  const cell = (i, w, h, label) => {
+    parts.push('[' + i + ':v]scale=' + w + ':' + h + ':force_original_aspect_ratio=decrease,pad=' + w + ':' + h + ':(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1[' + label + ']');
+  };
+  let base;
+  if (program.layout === 'scene' || !slots.length) {
+    parts.push('[0:v]scale=' + W + ':' + H + ',fps=30,setsar=1[base]');
+    base = 'base';
+  } else if (program.layout === 'full' || slots.length === 1) {
+    cell(0, W, H, 'base'); base = 'base';
+  } else if (program.layout === 'pip') {
+    cell(0, W, H, 'mainv');
+    cell(1, Math.round(W * 0.28), Math.round(H * 0.28), 'pipv');
+    parts.push('[mainv][pipv]overlay=W-w-16:H-h-16[base]');
+    base = 'base';
+  } else if (program.layout === 'side') {
+    const cw = Math.floor(W / 2);
+    parts.push('[0:v]scale=' + cw + ':' + H + ':force_original_aspect_ratio=increase,crop=' + cw + ':' + H + ',fps=30,setsar=1[left]');
+    parts.push('[1:v]scale=' + (W - cw) + ':' + H + ':force_original_aspect_ratio=increase,crop=' + (W - cw) + ':' + H + ',fps=30,setsar=1[right]');
+    parts.push('[left][right]hstack=inputs=2[base]');
+    base = 'base';
+  } else {
+    // grid di atas kanvas hitam
+    parts.push('color=c=black:s=' + W + 'x' + H + ':r=30[canvas]');
+    const cols = slots.length <= 2 ? 2 : (slots.length <= 4 ? 2 : 3);
+    const rows = Math.ceil(slots.length / cols);
+    const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
+    slots.forEach((slot, i) => cell(i, cw, ch, 'cell' + i));
+    let cur = 'canvas';
+    slots.forEach((slot, i) => {
+      const x = (i % cols) * cw + (slots.length === 5 && i === 4 ? Math.floor(cw / 2) : 0);
+      const y = Math.floor(i / cols) * ch;
+      const out = i === slots.length - 1 ? 'base' : 'g' + i;
+      parts.push('[' + cur + '][cell' + i + ']overlay=' + x + ':' + y + '[' + out + ']');
+      cur = out;
+    });
+    base = 'base';
+  }
+  if (overlayIndex !== null) {
+    parts.push('[' + overlayIndex + ':v]scale=' + Math.round(W * 0.28) + ':-1[logo]');
+    parts.push('[' + base + '][logo]overlay=W-w-16:16,format=yuv420p[vout]');
+  } else {
+    parts.push('[' + base + ']format=yuv420p[vout]');
+  }
+  return parts.join(';');
+}
+function startProgram() {
+  stopProgram();
+  const cfg = PRESETS[program.mode] || PRESETS.keramaian;
+  const { main, slots } = layoutSlots();
+  if (program.layout !== 'scene' && !slots.length) {
+    return { ok: false, error: 'Belum ada kamera online di slot mana pun.' };
+  }
+  program.main = main || program.main;
+  const targets = destTargets(program.dest);
+  lastTargets = targets;
+  activeDest = targets.map(t => t.name).join(' + ');
+  activeMode = program.mode;
+  // input: kamera terpilih (+ mic bila belum termasuk), overlay, audio senyap bila perlu
+  const inputSlots = [...slots];
+  const micSlot = program.mic && cams.has(program.mic) ? program.mic : null;
+  if (micSlot && !inputSlots.includes(micSlot)) inputSlots.push(micSlot);
+  const args = ['-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts'];
+  if (program.layout === 'scene' || !slots.length) {
+    args.push('-loop', '1', '-framerate', '30', '-i', SCENE_PNG);
+  } else {
+    for (const slot of inputSlots) {
+      ensureFifo(slot);
+      args.push('-analyzeduration', cfg.smooth ? '2000000' : '5000000',
+        '-probesize', cfg.smooth ? '2000000' : '5000000', '-i', fifoPath(slot));
+    }
+  }
+  let overlayIndex = null;
+  if (!cfg.smooth && program.layout !== 'scene') {
+    overlayIndex = program.layout === 'scene' || !slots.length ? 1 : inputSlots.length;
+    args.push('-loop', '1', '-i', OVERLAY_PNG);
+  }
+  const silentIndex = (program.layout === 'scene' || !slots.length || !micSlot)
+    ? (program.layout === 'scene' || !slots.length ? 1 : inputSlots.length + (overlayIndex !== null ? 1 : 0))
+    : null;
+  if (silentIndex !== null) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+  args.push('-filter_complex', buildFilter(slots, main, cfg, overlayIndex), '-map', '[vout]');
+  if (micSlot && program.layout !== 'scene' && slots.length) {
+    args.push('-map', inputSlots.indexOf(micSlot) + ':a?');
+  } else {
+    args.push('-map', silentIndex + ':a');
+  }
+  args.push('-c:v', 'libx264', '-preset', cfg.preset,
+    ...(cfg.smooth ? ['-tune', 'zerolatency'] : []),
+    '-profile:v', 'high', '-b:v', cfg.bitrate, '-maxrate', cfg.bitrate,
+    '-bufsize', cfg.smooth ? cfg.bitrate : '6000k',
+    '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    ...outputArgs(targets));
+  // Jalankan ffmpeg dan buka pipa dulu, baru minta HP kamera memulai ulang
+  // recorder agar header stream barunya tidak terbuang.
+  const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  program.ffmpeg = ff;
+  program.running = true;
+  program.startedAt = Date.now();
+  ff.stderr.on('data', chunk => process.stderr.write('[program] ' + chunk));
+  ff.on('close', code => {
+    console.log('program ffmpeg berhenti, kode', code);
+    if (program.ffmpeg === ff) { program.ffmpeg = null; program.running = false; }
+  });
+  for (const slot of inputSlots) {
+    const cam = cams.get(slot);
+    if (!cam) continue;
+    cam.accepting = false;
+    cam.writer = fs.createWriteStream(fifoPath(slot));
+    cam.writer.on('error', () => {});
+  }
+  setTimeout(() => {
+    for (const slot of inputSlots) {
+      const cam = cams.get(slot);
+      if (cam && cam.ws.readyState === cam.ws.OPEN) cam.ws.send(JSON.stringify({ type: 'restart' }));
+    }
+  }, 200);
+  console.log('Program live:', program.layout, 'kamera', slots.join(','), 'mic', micSlot || '-', 'ke', activeDest);
+  program.running = true;
+  return { ok: true };
+}
+function programState() {
+  return {
+    ok: true,
+    program: {
+      running: program.running, layout: program.layout, main: program.main,
+      mic: program.mic, dest: program.dest, mode: program.mode,
+      startedAt: program.startedAt
+    },
+    cams: [1, 2, 3, 4, 5].map(slot => {
+      const cam = cams.get(slot);
+      return { slot, online: !!cam, snapshot: cam ? cam.snapshot : null };
+    }),
+    destinations: DESTINATIONS.map(d => ({ id: d.id, name: d.name }))
+  };
+}
+
+const controlPage = `<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kontrol Switcher</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:12px}
+ .stage{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ .monitor{background:#000;border-radius:10px;overflow:hidden;border:3px solid #333}
+ .monitor.program{border-color:#e33}.monitor.preview{border-color:#2e7d32}
+ .monitor img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#222}
+ .monitor div{padding:6px 10px;font-size:13px}
+ .cams{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+ .cam{background:#222;border:2px solid #444;border-radius:10px;overflow:hidden;cursor:pointer;text-align:center}
+ .cam img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#333}
+ .cam.onair{border-color:#e33}.cam.picked{border-color:#2e7d32}.cam.off{opacity:.4}
+ .cam div{padding:4px;font-size:12px}
+ .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+ button,select{height:42px;border:0;border-radius:21px;background:#333;color:#fff;padding:0 16px;cursor:pointer;font-size:14px}
+ button.active{background:#1565c0} #cut{background:#2e7d32;font-weight:bold}
+ #go{background:#e33;font-weight:bold} #stop{background:#555}
+ @media (max-width:700px){
+   .stage{grid-template-columns:1fr}
+   .stage .preview{display:none}
+   .cams{grid-template-columns:repeat(2,1fr)}
+   .bar{position:sticky;bottom:0;background:#111;padding:8px 0}
+ }
+</style></head><body>
+<h2 style="margin:4px 0">Kontrol Switcher</h2>
+<div class="stage">
+ <div class="monitor program"><img id="programImg"><div>PROGRAM · <span id="programLabel">-</span></div></div>
+ <div class="monitor preview"><img id="previewImg"><div>PREVIEW · <span id="previewLabel">-</span></div></div>
+</div>
+<div class="cams" id="cams"></div>
+<div class="row bar">
+ <button data-layout="full">Full</button>
+ <button data-layout="pip">PiP</button>
+ <button data-layout="side">Berdampingan</button>
+ <button data-layout="grid">Grid</button>
+ <button data-layout="scene">Segera kembali</button>
+ <button id="cut">CUT</button>
+</div>
+<div class="row">
+ <label>Mic <select id="mic"><option value="0">Mati</option></select></label>
+ <label>Tujuan <select id="dest"></select></label>
+ <label>Mode <select id="mode">
+  <option value="smooth">Smooth</option><option value="keramaian">Ramai</option>
+  <option value="normal">720p</option><option value="ringan">540p</option>
+ </select></label>
+ <button id="go">Mulai live</button>
+ <button id="stop">Stop</button>
+ <span id="status"></span>
+</div>
+<script>
+let token = sessionStorage.getItem('liveToken') || '';
+if (!token) { token = prompt('Token akses:') || ''; sessionStorage.setItem('liveToken', token); }
+let picked = 1, state = null;
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const res = await fetch(path, { method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Token': token },
+    body: body ? JSON.stringify(body) : undefined });
+  return res.json();
+}
+async function send(action) {
+  const r = await api('/api/program', { action, layout: state.program.layout,
+    main: picked, mic: Number($('mic').value), dest: $('dest').value, mode: $('mode').value });
+  $('status').textContent = r.ok ? 'OK' : ('Gagal: ' + (r.error || ''));
+  refresh();
+}
+document.querySelectorAll('[data-layout]').forEach(b => b.onclick = async () => {
+  state.program.layout = b.dataset.layout;
+  if (state.program.running) send('layout'); else refresh();
+});
+$('cut').onclick = () => send(state.program.running ? 'layout' : 'start');
+$('go').onclick = () => send('start');
+$('stop').onclick = () => send('stop');
+async function refresh() {
+  state = await api('/api/state');
+  if (!state.ok) { $('status').textContent = 'Token salah.'; return; }
+  const p = state.program;
+  if (!state.cams.some(c => c.slot === picked && c.online)) {
+    const first = state.cams.find(c => c.online); if (first) picked = first.slot;
+  }
+  const snap = slot => { const c = state.cams.find(c => c.slot === slot); return c && c.snapshot ? c.snapshot : ''; };
+  $('programImg').src = snap(p.main);
+  $('previewImg').src = snap(picked);
+  $('programLabel').textContent = (p.running ? 'LIVE · ' : '') + p.layout + ' · kamera ' + p.main;
+  $('previewLabel').textContent = 'kamera ' + picked;
+  document.querySelectorAll('[data-layout]').forEach(b =>
+    b.classList.toggle('active', b.dataset.layout === p.layout));
+  $('cams').innerHTML = state.cams.map(c =>
+    '<div class="cam' + (c.online ? '' : ' off') + (p.running && p.main === c.slot ? ' onair' : '') +
+    (picked === c.slot ? ' picked' : '') + '" data-slot="' + c.slot + '">' +
+    '<img src="' + (c.snapshot || '') + '"><div>Kamera ' + c.slot + (c.online ? '' : ' · kosong') + '</div></div>').join('');
+  document.querySelectorAll('.cam').forEach(el => el.onclick = () => {
+    picked = Number(el.dataset.slot);
+    if (window.innerWidth <= 700 && state.program.running) send('layout'); else refresh();
+  });
+  if (!$('dest').options.length) {
+    $('dest').innerHTML = state.destinations.map(d =>
+      '<option value="' + d.id + '">' + d.name + '</option>').join('') +
+      (state.destinations.length > 1 ? '<option value="semua">Semua tujuan</option>' : '');
+    $('mic').innerHTML = '<option value="0">Mati</option>' +
+      [1,2,3,4,5].map(n => '<option value="' + n + '">Kamera ' + n + '</option>').join('');
+    $('dest').value = p.dest; $('mode').value = p.mode; $('mic').value = p.mic;
+  }
+}
+refresh(); setInterval(refresh, 1000);
+</script></body></html>`;
+
 const server = http.createServer((req, res) => {
-  if (req.url === '/' || req.url === '/kamera') {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/' || url.pathname === '/kamera') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(page);
     return;
   }
-  if (req.url === '/status') {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, uptimeSec: Math.floor(process.uptime()), liveActive: !!activeSocket, mode: activeMode, dest: activeDest, destinations: DESTINATIONS.map(d => d.name) }));
+  if (url.pathname === '/kontrol') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(controlPage);
     return;
   }
-  if (req.url === '/health') {
+  if (url.pathname === '/api/state') {
+    if (!tokenMatches(req.headers['x-token'])) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'token salah' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(programState()));
+    return;
+  }
+  if (url.pathname === '/api/program' && req.method === 'POST') {
+    if (!tokenMatches(req.headers['x-token'])) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'token salah' }));
+      return;
+    }
+    let body = '';
+    req.on('data', chunk => { body += chunk; if (body.length > 10000) req.destroy(); });
+    req.on('end', () => {
+      let msg = {};
+      try { msg = JSON.parse(body); } catch (_) {}
+      if (['full', 'pip', 'side', 'grid', 'scene'].includes(msg.layout)) program.layout = msg.layout;
+      if (msg.main >= 1 && msg.main <= 5) program.main = msg.main;
+      if (msg.mic >= 0 && msg.mic <= 5) program.mic = msg.mic;
+      if (msg.dest) program.dest = msg.dest;
+      if (PRESETS[msg.mode]) program.mode = msg.mode;
+      let result = { ok: true };
+      if (msg.action === 'stop') stopProgram();
+      else if (msg.action === 'start' || msg.action === 'layout') result = startProgram();
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(result));
+    });
+    return;
+  }
+  if (url.pathname === '/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      ok: true, uptimeSec: Math.floor(process.uptime()),
+      liveActive: program.running, mode: activeMode, dest: activeDest,
+      destinations: DESTINATIONS.map(d => d.name),
+      camsOnline: onlineSlots(), layout: program.layout, main: program.main
+    }));
+    return;
+  }
+  if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok\n');
     return;
@@ -429,25 +817,8 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true });
 let activeSocket = null;
 let activeMode = null;
-let sceneFfmpeg = null;
 let activeDest = null;
 let lastTargets = [DESTINATIONS[0]];
-function stopScene() {
-  if (sceneFfmpeg && !sceneFfmpeg.killed) { try { sceneFfmpeg.kill('SIGTERM'); } catch (_) {} }
-  sceneFfmpeg = null;
-}
-function startScene() {
-  stopScene();
-  const args = ['-hide_banner','-loglevel','warning','-loop','1','-framerate','30','-i',SCENE_PNG,
-    '-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=44100',
-    '-c:v','libx264','-preset','ultrafast','-profile:v','high','-b:v','1500k','-maxrate','1500k','-bufsize','3000k',
-    '-g','60','-keyint_min','60','-sc_threshold','0','-pix_fmt','yuv420p',
-    '-c:a','aac','-b:a','128k','-ar','44100','-ac','2',...outputArgs(lastTargets)];
-  sceneFfmpeg = spawn('ffmpeg', args, { stdio: ['ignore','ignore','pipe'] });
-  sceneFfmpeg.stderr.on('data', chunk => process.stderr.write('[scene] ' + chunk));
-  sceneFfmpeg.on('close', code => console.log('scene ffmpeg berhenti, kode', code));
-  console.log('Scene segera kembali tayang.');
-}
 
 function tokenMatches(value) {
   const a = Buffer.from(String(value || ''));
@@ -466,111 +837,51 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 wss.on('connection', ws => {
-  if (activeSocket) {
-    ws.send('Sudah ada kamera yang terhubung.');
-    ws.close(1013, 'busy');
-    return;
-  }
-  activeSocket = ws;
-  let ffmpeg = null;
-  let sceneRequested = false;
-  let started = false;
-
-  function stopFfmpeg() {
-    if (ffmpeg && !ffmpeg.killed) {
-      try { ffmpeg.stdin.end(); } catch (_) {}
-      setTimeout(() => { if (ffmpeg && !ffmpeg.killed) ffmpeg.kill('SIGTERM'); }, 3000).unref();
-    }
-  }
-
+  let slot = null;
   ws.on('message', (data, isBinary) => {
-    if (!started && !isBinary) {
-      let msg;
-      try { msg = JSON.parse(data.toString()); } catch (_) { return; }
-      if (msg.type === 'scene') { sceneRequested = true; return; }
-      if (msg.type !== 'start') return;
-      stopScene();
-      started = true;
-
-      const PRESETS = {
-        smooth: { w: 1280, h: 720, preset: 'ultrafast', bitrate: '3000k', smooth: true },
-        normal: { w: 1280, h: 720, preset: 'superfast', bitrate: '4500k' },
-        keramaian: { w: 1280, h: 720, preset: 'ultrafast', bitrate: '3000k' },
-        ringan: { w: 960, h: 540, preset: 'ultrafast', bitrate: '1800k' }
-      };
-      const cfg = PRESETS[msg.mode] || PRESETS.normal;
-      activeMode = PRESETS[msg.mode] ? msg.mode : 'normal';
-      const targets = destTargets(msg.dest);
-      lastTargets = targets;
-      activeDest = targets.map(t => t.name).join(' + ');
-      console.log('Live ke:', activeDest);
-      // Smooth: tanpa overlay, probe pendek, zerolatency, buffer 1 detik.
-      // Tujuannya mengurangi antrean frame di sandbox kecil; mode lain tidak berubah.
-      const args = cfg.smooth ? [
-        '-hide_banner', '-loglevel', 'warning',
-        '-fflags', '+genpts',
-        '-analyzeduration', '2000000', '-probesize', '2000000',
-        '-i', 'pipe:0',
-        '-vf', 'scale=' + cfg.w + ':' + cfg.h + ':force_original_aspect_ratio=decrease,pad=' + cfg.w + ':' + cfg.h + ':(ow-iw)/2:(oh-ih)/2,format=yuv420p',
-        '-map', '0:v:0', '-map', '0:a?',
-        '-c:v', 'libx264', '-preset', cfg.preset, '-tune', 'zerolatency', '-profile:v', 'high',
-        '-b:v', cfg.bitrate, '-maxrate', cfg.bitrate, '-bufsize', cfg.bitrate,
-        '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
-        '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
-        ...outputArgs(targets)
-      ] : [
-        '-hide_banner', '-loglevel', 'warning',
-        '-fflags', '+genpts',
-        '-analyzeduration', '10000000', '-probesize', '10000000',
-        '-i', 'pipe:0',
-        '-loop', '1', '-i', OVERLAY_PNG,
-        '-filter_complex', '[0:v]scale=' + cfg.w + ':' + cfg.h + ':force_original_aspect_ratio=decrease,pad=' + cfg.w + ':' + cfg.h + ':(ow-iw)/2:(oh-ih)/2,fps=30[base];[1:v]scale=' + Math.round(cfg.w*0.28) + ':-1[logo];[base][logo]overlay=W-w-16:16,format=yuv420p[vout]',
-        '-map', '[vout]', '-map', '0:a?',
-        '-c:v', 'libx264', '-preset', cfg.preset, '-profile:v', 'high',
-        '-b:v', cfg.bitrate, '-maxrate', cfg.bitrate, '-bufsize', '6000k',
-        '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
-        '-c:a', 'aac', '-b:a', '160k', '-ar', '44100', '-ac', '2',
-        ...outputArgs(targets)
-      ];
-      ffmpeg = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
-      ffmpeg.stderr.on('data', chunk => process.stderr.write('[ffmpeg] ' + chunk));
-      ffmpeg.stdin.on('error', () => {});
-      ffmpeg.on('error', err => {
-        console.error('ffmpeg gagal jalan:', err.message);
-        if (ws.readyState === ws.OPEN) ws.send('ffmpeg di server gagal jalan: ' + err.message);
-      });
-      ffmpeg.on('close', code => {
-        console.log('ffmpeg berhenti, kode', code);
-        if (ws.readyState === ws.OPEN) ws.send('Server berhenti mengirim ke YouTube (kode ' + code + ').');
-      });
-      ws.send('Server menerima kamera dan meneruskan ke YouTube.');
+    if (isBinary) {
+      const cam = slot && cams.get(slot);
+      if (cam && cam.accepting && cam.writer && cam.writer.writable) cam.writer.write(data);
       return;
     }
-
-    if (isBinary && ffmpeg && ffmpeg.stdin.writable) {
-      ffmpeg.stdin.write(data);
+    let msg;
+    try { msg = JSON.parse(data.toString()); } catch (_) { return; }
+    if (msg.type === 'start') {
+      slot = Math.min(5, Math.max(1, Number(msg.slot) || 1));
+      const old = cams.get(slot);
+      if (old && old.ws !== ws) { try { old.ws.close(1012, 'slot dipakai HP lain'); } catch (_) {} }
+      cams.set(slot, { ws, mime: msg.mimeType || '', snapshot: old ? old.snapshot : null, writer: null, accepting: false, lastSeen: Date.now() });
+      ws.send('Masuk slot kamera ' + slot + '. Atur live dari halaman /kontrol.');
+      console.log('Kamera slot', slot, 'online. Online:', onlineSlots().join(','));
       return;
     }
-
-    if (!isBinary) {
-      try {
-        const msg = JSON.parse(data.toString());
-        if (msg.type === 'stop') stopFfmpeg();
-      } catch (_) {}
+    if (msg.type === 'snapshot' && slot && cams.has(slot) &&
+        typeof msg.img === 'string' && msg.img.startsWith('data:image/jpeg') && msg.img.length < 200000) {
+      cams.get(slot).snapshot = msg.img;
+      cams.get(slot).lastSeen = Date.now();
+      return;
+    }
+    if (msg.type === 'header' && slot && cams.has(slot)) {
+      cams.get(slot).accepting = true;
+      return;
+    }
+    if (msg.type === 'scene' && program.running) {
+      program.layout = 'scene';
+      startProgram();
     }
   });
-
-  ws.on('close', () => {
-    stopFfmpeg();
-    if (activeSocket === ws) { activeSocket = null; activeMode = null; }
-    if (sceneRequested) setTimeout(startScene, 600);
-  });
-  ws.on('error', () => {
-    stopFfmpeg();
-    if (activeSocket === ws) activeSocket = null;
-  });
+  const cleanup = () => {
+    if (slot && cams.get(slot) && cams.get(slot).ws === ws) {
+      const cam = cams.get(slot);
+      if (cam.writer) { try { cam.writer.destroy(); } catch (_) {} }
+      cams.delete(slot);
+      console.log('Kamera slot', slot, 'keluar. Online:', onlineSlots().join(',') || '-');
+    }
+  };
+  ws.on('close', cleanup);
+  ws.on('error', cleanup);
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log('Live cloud siap di http://127.0.0.1:' + PORT + '/kamera');
+  console.log('Live cloud siap: kamera http://127.0.0.1:' + PORT + '/kamera, kontrol http://127.0.0.1:' + PORT + '/kontrol');
 });

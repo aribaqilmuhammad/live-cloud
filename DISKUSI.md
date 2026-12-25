@@ -75,7 +75,7 @@ Ringkasan pembahasan dan keputusan desain sejak awal proyek ini dibuat
   Detailnya di `CATATAN-MODE-SMOOTH.md`.
 - Mode Smooth disimpan di repo dulu, belum dipasang ke server.
 
-## Rencana switcher 5 slot kamera (belum dibangun)
+## Switcher 5 slot kamera (sudah dibuat di repo, belum dipasang ke VPS)
 
 Desain yang sudah disepakati dalam pembahasan:
 
@@ -121,5 +121,7 @@ Repo ini hanya punya satu `server.js`: versi lengkap live cloud sejak awal
 dibuat, ditambah mode Smooth. Versi yang berjalan di VPS saat ini adalah
 versi yang sama tanpa mode Smooth; mode Smooth belum dipasang ke VPS.
 Langkah menjalankan di lokal ada di `README.md`.
-Aplikasi switcher yang belum dibuat juga akan dimasukkan ke repo ini, di
-file `server.js` yang sama, bukan repo atau file server terpisah.
+Aplikasi switcher sudah dimasukkan ke repo ini, di file `server.js` yang
+sama, bukan repo atau file server terpisah. Uji lokal dengan 2 kamera
+palsu (grid, mic kamera 1) lolos sampai tahap membuka koneksi RTMP;
+uji HP beneran dan pemasangan ke VPS belum dilakukan.

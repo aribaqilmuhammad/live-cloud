@@ -180,3 +180,23 @@ Catatan:
   ```bash
   sed -E 's#(rtmp[s]?://[^ /]+/[^ /]+/)[^ ]+#\1KEY-DISEMBUNYIKAN#g' live.log | tail -50
   ```
+
+## Switcher 5 slot kamera
+
+Satu `server.js` yang sama juga berisi switcher:
+
+- HP kamera membuka `/kamera`, memilih **slot Kamera 1-5**, lalu menekan
+  tombol merah untuk masuk slot. HP kamera tidak menentukan tujuan live.
+- Laptop atau HP kontrol terpisah membuka `/kontrol`, memasukkan token yang
+  sama, lalu mengatur kamera utama, layout **Full / PiP / Berdampingan /
+  Grid / Segera kembali**, mic, tujuan, dan mode, lalu **Mulai live**.
+- Di laptop halaman kontrol menampilkan Program dan Preview besar plus
+  5 thumbnail. Di HP tampilannya ringkas: Program di atas, thumbnail grid
+  2 kolom, ketuk thumbnail untuk langsung menayangkannya saat live.
+- Slot kosong tidak membebani server. Kamera yang dipakai bisa 1-5 sesuai
+  kebutuhan; 1-2 kamera aman di server kecil, 3 perlu uji, 4-5 kemungkinan
+  perlu server yang lebih besar.
+- Mengganti layout/kamera utama saat live menyusun ulang program di server,
+  jadi gambar bisa membeku sekitar 1-3 detik. Live tidak putus.
+- HP kontrol sebaiknya terpisah dari HP kamera, karena browser HP kamera
+  harus tetap membuka halaman kamera.
