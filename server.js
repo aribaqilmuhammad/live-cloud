@@ -947,11 +947,16 @@ async function refresh() {
   const snap = slot => { const c = state.cams.find(c => c.slot === slot); return c && c.snapshot ? c.snapshot : ''; };
   $('programImg').src = snap(p.main);
   const pv = $('programVideo');
-  if (p.running && pv.canPlayType('application/vnd.apple.mpegurl')) {
+  if (p.layout === 'ad' && p.ad && p.ad.file) {
+    const src = '/uploads/' + p.ad.file + '?token=' + encodeURIComponent(token);
+    if (pv.dataset.src !== src) { pv.dataset.src = src; pv.src = src; pv.loop = true; pv.play().catch(()=>{}); }
+    pv.style.display = 'block'; $('programImg').style.display = 'none';
+  } else if (p.running && pv.canPlayType('application/vnd.apple.mpegurl')) {
     const src = '/cam/' + p.main + '.m3u8?token=' + encodeURIComponent(token);
     if (pv.dataset.src !== src) { pv.dataset.src = src; pv.src = src; pv.play().catch(()=>{}); }
     pv.style.display = 'block'; $('programImg').style.display = 'none';
   } else {
+    if (pv.dataset.src && pv.dataset.src.startsWith('/uploads/')) { pv.pause(); pv.removeAttribute('src'); pv.dataset.src = ''; pv.load(); }
     pv.style.display = 'none'; $('programImg').style.display = 'block';
   }
   $('previewImg').src = snap(picked);
@@ -1281,12 +1286,29 @@ const server = http.createServer((req, res) => {
       res.end('token salah\n'); return;
     }
     const types = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-      webp: 'image/webp', gif: 'image/gif' };
+      webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4',
+      webm: 'video/webm', mov: 'video/quicktime' };
     const ext = uploadMatch[1].split('.').pop().toLowerCase();
     if (!types[ext]) { res.writeHead(404); res.end(); return; }
     try {
-      const data = fs.readFileSync(path.join(UPLOAD_DIR, uploadMatch[1]));
-      res.writeHead(200, { 'Content-Type': types[ext], 'Cache-Control': 'no-store' });
+      const filePath = path.join(UPLOAD_DIR, uploadMatch[1]);
+      const size = fs.statSync(filePath).size;
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (range && (range[1] || range[2])) {
+        let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+        let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+        if (start > end || start >= size) {
+          res.writeHead(416, { 'Content-Range': 'bytes */' + size }); res.end(); return;
+        }
+        res.writeHead(206, { 'Content-Type': types[ext], 'Cache-Control': 'no-store',
+          'Accept-Ranges': 'bytes', 'Content-Range': 'bytes ' + start + '-' + end + '/' + size,
+          'Content-Length': end - start + 1 });
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+      const data = fs.readFileSync(filePath);
+      res.writeHead(200, { 'Content-Type': types[ext], 'Cache-Control': 'no-store',
+        'Accept-Ranges': 'bytes', 'Content-Length': data.length });
       res.end(data);
     } catch (_) { res.writeHead(404); res.end(); }
     return;
