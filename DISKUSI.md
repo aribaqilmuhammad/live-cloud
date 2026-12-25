@@ -121,3 +121,5 @@ Repo ini hanya punya satu `server.js`: versi lengkap live cloud sejak awal
 dibuat, ditambah mode Smooth. Versi yang berjalan di VPS saat ini adalah
 versi yang sama tanpa mode Smooth; mode Smooth belum dipasang ke VPS.
 Langkah menjalankan di lokal ada di `README.md`.
+Aplikasi switcher yang belum dibuat juga akan dimasukkan ke repo ini, di
+file `server.js` yang sama, bukan repo atau file server terpisah.
