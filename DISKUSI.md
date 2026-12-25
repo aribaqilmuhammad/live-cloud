@@ -113,3 +113,11 @@ Desain yang sudah disepakati dalam pembahasan:
 2. Bangun switcher 5 slot + halaman kendali adaptif, uji mulai dari 2 HP.
 3. Tambahkan keluaran per kamera untuk OBS setelah switcher stabil.
 4. Pindah server yang lebih besar hanya bila 4-5 kamera rutin dipakai.
+
+## Dua versi server di repo ini
+
+- `server-vps.js` — versi persis yang terpasang dan berjalan di VPS/sandbox
+  sejak awal live cloud dibuat (fitur lengkap + tujuan `.env`, tanpa mode
+  Smooth). Ini cadangan versi yang sudah terbukti jalan.
+- `server.js` — versi terbaru di repo: semua fitur `server-vps.js` ditambah
+  mode Smooth. Belum dipasang ke VPS, menunggu uji A/B.
