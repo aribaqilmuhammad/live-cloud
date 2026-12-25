@@ -125,3 +125,7 @@ Aplikasi switcher sudah dimasukkan ke repo ini, di file `server.js` yang
 sama, bukan repo atau file server terpisah. Uji lokal dengan 2 kamera
 palsu (grid, mic kamera 1) lolos sampai tahap membuka koneksi RTMP;
 uji HP beneran dan pemasangan ke VPS belum dilakukan.
+
+Keputusan 25 Desember 2026 malam: perbaikan switcher diuji di lokal dulu,
+tidak memikirkan VPS yang sekarang. Nanti kemungkinan dibuat VPS baru yang
+khusus untuk live cloud ini, terpisah dari sandbox HR-App.
