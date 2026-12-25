@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"Kamera HP browser -> WebSocket -> ffmpeg -> YouTube RTMP","main":"server.js","name":"live-cloud-altare","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}

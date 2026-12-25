@@ -1,0 +1,120 @@
+# Live Cloud — Kamera HP ke YouTube / Medsos Lain
+
+Live streaming tanpa OBS dan tanpa install aplikasi di HP.
+HP membuka halaman kamera di browser, gambar dikirim ke server (sandbox/VPS),
+server yang meng-encode dengan ffmpeg dan meneruskan ke platform tujuan
+(YouTube, Facebook, TikTok, Instagram, dll). Laptop bebas beban.
+
+```text
+HP (browser) --WebSocket--> server.js + ffmpeg --RTMP--> YouTube / Facebook / TikTok / ...
+```
+
+## Fitur
+
+- Landscape 16:9 full tangkapan kamera (tanpa crop, tanpa bar hitam)
+- Tombol kecil berikon: kamera, balik kamera, landscape full, mute,
+  zoom masuk/keluar, senter, scene, layar gelap, mulai live, stop
+- Indikator suara (level meter) dan mute
+- Zoom, senter, ketuk untuk kunci fokus (tergantung dukungan browser/HP)
+- Overlay logo di pojok kanan atas frame
+- Scene "Segera kembali" dari server
+- Peringatan baterai rendah dan jaringan lemah
+- Mode kualitas: Normal 720p, Keramaian 720p ringan, Ringan 540p
+- Sambung ulang otomatis bila koneksi HP putus
+- Tujuan live diatur di `.env`, sampai 8 tujuan, bisa live ke semuanya sekaligus
+- Watchdog `run.sh` + crontab `@reboot` agar server hidup lagi setelah restart
+
+## Syarat
+
+- Server Linux dengan Node.js >= 18 dan ffmpeg
+- HTTPS untuk halaman kamera (browser hanya mengizinkan kamera di HTTPS).
+  Contoh yang dipakai: Cloudflare Tunnel mengarahkan subdomain ke `localhost:8787`.
+
+## Instalasi
+
+```bash
+apt-get update && apt-get install -y ffmpeg unzip
+mkdir -p /root/live-cloud-altare && cd /root/live-cloud-altare
+# upload / salin file paket ini ke folder tersebut, lalu:
+npm install --omit=dev
+cp .env.example .env
+# edit .env: isi ACCESS_TOKEN dan tujuan live (lihat di bawah)
+chmod +x run.sh
+nohup ./run.sh > /dev/null 2>&1 &
+curl -s http://127.0.0.1:8787/health   # harus menjawab: ok
+curl -s http://127.0.0.1:8787/status   # JSON status + nama tujuan yang terbaca
+```
+
+Agar server jalan otomatis setelah reboot:
+
+```bash
+(crontab -l 2>/dev/null | grep -v "live-cloud-altare/run.sh"; echo "@reboot /root/live-cloud-altare/run.sh") | crontab -
+```
+
+## Konfigurasi `.env`
+
+```text
+ACCESS_TOKEN=UBAH_INI_JADI_TOKEN_PANJANG_BUATANMU
+
+TARGET_1_NAME=YouTube Akun 1
+TARGET_1_URL=rtmp://a.rtmp.youtube.com/live2
+TARGET_1_KEY=UBAH_INI_JADI_STREAMKEY
+
+TARGET_2_NAME=Facebook
+TARGET_2_URL=rtmps://live-api-s.facebook.com:443/rtmp
+TARGET_2_KEY=UBAH_INI_JADI_STREAMKEY
+```
+
+- `ACCESS_TOKEN`: kata sandi buatan sendiri, minimal 16 karakter, tanpa spasi.
+  Token ini diminta halaman kamera sebelum mulai live.
+- Tujuan ditulis `TARGET_1` sampai `TARGET_8`, masing-masing `_NAME`, `_URL`, `_KEY`.
+- Ganti hanya tulisan `UBAH_INI_...` dengan nilai asli. Tujuan yang key-nya
+  masih placeholder otomatis dilewati.
+- Cara lama `YOUTUBE_STREAM_KEY=...` tetap jalan sebagai tujuan "YouTube".
+- Setelah mengubah `.env`, restart server:
+  `pkill -f "node server.js"` (watchdog menyalakannya lagi), atau jalankan ulang `run.sh`.
+- URL server tiap platform:
+  - YouTube: `rtmp://a.rtmp.youtube.com/live2`
+  - Facebook: `rtmps://live-api-s.facebook.com:443/rtmp`
+  - TikTok / Instagram: URL diberikan platform saat membuat live (LIVE Center / Live Producer),
+    salin persis dari sana.
+
+> **Jangan pernah** meng-commit file `.env` ke GitHub. File `.gitignore` di paket ini
+> sudah mengecualikannya. Stream key yang bocor harus di-reset di platformnya.
+
+## Cara live dari HP
+
+1. Buka `https://domainmu/kamera` di browser HP.
+2. Tekan ikon landscape/fullscreen, putar HP mendatar.
+3. Tekan ikon kamera, izinkan kamera dan mikrofon.
+   Status harus menyebut landscape 16:9; live ditolak bila HP masih tegak.
+4. Pilih tujuan live dan mode kualitas (mode **Ramai** untuk keramaian/banyak gerakan).
+5. Tekan lingkaran merah, masukkan `ACCESS_TOKEN`.
+6. Cek pratinjau di dashboard platform, lalu Go Live dari sana.
+
+Catatan:
+- Browser tidak bisa memakai kamera saat layar HP benar-benar mati.
+  Pakai ikon bulan (layar gelap + wake lock) sebagai gantinya.
+- Banyak orang bergerak tidak otomatis lag; yang kena duluan adalah kejernihan
+  gambar. Turunkan mode ke Ramai atau 540p bila gambar pecah.
+- Scene "Segera kembali": tekan ikon pause saat live, tekan lagi untuk kembali
+  ke kamera. Sumber berganti di server, live tidak putus dari sisi platform.
+
+## Endpoint
+
+| Path | Fungsi |
+| --- | --- |
+| `/kamera` | Halaman kamera HP |
+| `/health` | Menjawab `ok` bila server hidup |
+| `/status` | JSON: uptime, live aktif, mode, tujuan (tanpa key) |
+
+## Troubleshooting
+
+- **502 dari Cloudflare**: rute tunnel sudah benar, server di port 8787 belum jalan.
+- **ffmpeg berhenti kode 251 / Input-output error**: stream key salah atau ada teks
+  nyelip setelah key di `.env`. Pastikan baris key hanya berisi key, tanpa teks lain.
+- **Log**: `tail -50 live.log`. Untuk membagikan log tanpa membocorkan key:
+
+  ```bash
+  sed -E 's#(rtmp[s]?://[^ /]+/[^ /]+/)[^ ]+#\1KEY-DISEMBUNYIKAN#g' live.log | tail -50
+  ```
