@@ -30,7 +30,69 @@ HP (browser) --WebSocket--> server.js + ffmpeg --RTMP--> YouTube / Facebook / Ti
 - HTTPS untuk halaman kamera (browser hanya mengizinkan kamera di HTTPS).
   Contoh yang dipakai: Cloudflare Tunnel mengarahkan subdomain ke `localhost:8787`.
 
-## Instalasi
+## Menjalankan di lokal (laptop/PC sendiri)
+
+Satu file `server.js` ini adalah versi lengkapnya: semua fitur live cloud
+termasuk mode Smooth. File yang sama bisa jalan di lokal maupun di VPS.
+
+Syarat: Node.js >= 18, ffmpeg, dan git.
+
+```bash
+# 1. Ambil repo
+git clone https://github.com/aribaqilmuhammad/live-cloud.git
+cd live-cloud
+
+# 2. Pasang ffmpeg bila belum ada
+# Arch Linux:
+sudo pacman -S ffmpeg
+# Ubuntu/Debian:
+# sudo apt-get update && sudo apt-get install -y ffmpeg
+
+# 3. Pasang dependensi
+npm install --omit=dev
+
+# 4. Buat file .env dari contoh, lalu edit isinya
+cp .env.example .env
+nano .env
+```
+
+Di `.env`, ganti hanya tulisan `UBAH_INI_...`:
+`ACCESS_TOKEN` dengan token buatanmu sendiri (minimal 16 karakter, tanpa
+spasi), dan `TARGET_1_KEY` dengan stream key dari YouTube Studio
+(Buat -> Go Live -> Streaming software). Jangan commit `.env`.
+
+```bash
+# 5. Jalankan server
+node server.js
+```
+
+Server jalan di `http://127.0.0.1:8787`. Cek dari terminal lain:
+
+```bash
+curl -s http://127.0.0.1:8787/health   # harus menjawab: ok
+curl -s http://127.0.0.1:8787/status   # JSON status + nama tujuan
+```
+
+Membuka halaman kamera:
+
+- **Dari laptop yang sama:** buka `http://localhost:8787/kamera`.
+  Browser mengizinkan kamera di localhost walau tanpa HTTPS.
+- **Dari HP:** browser HP hanya mengizinkan kamera di HTTPS, jadi alamat
+  `http://IP-laptop:8787/kamera` tidak akan bisa menyalakan kamera.
+  Pakai tunnel HTTPS ke port 8787, misalnya Cloudflare Tunnel:
+
+  ```bash
+  cloudflared tunnel --url http://localhost:8787
+  ```
+
+  Perintah itu memberi alamat `https://....trycloudflare.com`; buka alamat
+  itu ditambah `/kamera` di browser HP.
+
+Catatan lokal: encode berjalan di laptop/PC yang menjalankan server, jadi
+beban CPU ada di mesin itu. Untuk live tanpa membebani laptop, jalankan
+server ini di VPS/sandbox seperti pada bagian Instalasi di bawah.
+
+## Instalasi di VPS/sandbox
 
 ```bash
 apt-get update && apt-get install -y ffmpeg unzip
