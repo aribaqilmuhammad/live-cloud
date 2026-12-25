@@ -200,3 +200,23 @@ Satu `server.js` yang sama juga berisi switcher:
   jadi gambar bisa membeku sekitar 1-3 detik. Live tidak putus.
 - HP kontrol sebaiknya terpisah dari HP kamera, karena browser HP kamera
   harus tetap membuka halaman kamera.
+
+### Keluaran per kamera untuk OBS
+
+Server juga menyediakan keluaran tiap slot untuk OBS, tanpa lewat switcher:
+
+```text
+http://127.0.0.1:8787/cam/1.m3u8?token=TOKEN_KAMU
+http://127.0.0.1:8787/cam/2.m3u8?token=TOKEN_KAMU
+... sampai cam/5.m3u8
+```
+
+Di OBS: Sources -> + -> Media Source -> hilangkan centang Local File ->
+isi Input dengan alamat di atas. HP tetap mengirim sekali ke server;
+OBS mengambil dari server, bukan dari HP langsung. Delay HLS sekitar
+2-4 detik. Tanpa OBS, switcher tetap bisa live sendiri seperti biasa.
+Keduanya juga bisa jalan bersamaan, asal tidak live ke tujuan dan
+stream key yang sama.
+
+Bila kamera yang sedang tayang putus, program otomatis pindah ke kamera
+lain yang masih online, atau ke scene Segera kembali bila semua putus.

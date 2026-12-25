@@ -61,15 +61,19 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kamera Live</title>
 <style>
-  body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:16px}
-  video{width:100%;max-height:62vh;background:#000;border-radius:12px}
-  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
-  button{width:44px;height:44px;padding:0;margin:0;border:0;border-radius:50%;background:#333;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-  button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,sans-serif;background:#000;color:#eee;margin:0;overflow:hidden}
+  h2{display:none}
+  video{position:fixed;inset:0;width:100vw;height:100dvh;object-fit:cover;background:#000}
+  .toolbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:96vw;padding:7px 9px;border-radius:999px;background:rgba(10,10,10,.55);backdrop-filter:blur(10px)}
+  button{width:36px;height:36px;padding:0;margin:0;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+  button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   button:disabled{opacity:.35}
   #start{background:#e33} #stop{background:#555}
-  select{height:44px;border-radius:22px;border:0;background:#333;color:#fff;padding:0 10px;font-size:13px}
-  #status{margin-top:12px;line-height:1.5;word-break:break-word}
+  select{height:36px;border-radius:18px;border:0;background:rgba(255,255,255,.12);color:#fff;padding:0 8px;font-size:12px}
+  #status{position:fixed;left:12px;top:12px;max-width:min(520px,90vw);padding:7px 11px;border-radius:12px;background:rgba(0,0,0,.5);backdrop-filter:blur(8px);font-size:13px;line-height:1.45}
+  #stats{position:fixed;right:12px;top:12px;padding:6px 10px;border-radius:999px;background:rgba(0,0,0,.5);font-size:12px}
+  #warn{position:fixed;left:50%;top:56px;transform:translateX(-50%);font-size:13px;text-shadow:0 1px 4px #000}
 </style>
 </head>
 <body>
@@ -100,9 +104,9 @@ const page = `<!doctype html>
   <button id="start" disabled title="Mulai live" aria-label="Mulai live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></svg></button>
   <button id="stop" disabled title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" fill="currentColor" stroke="none"/></svg></button>
 </div>
-<div style="height:6px;background:#333;border-radius:3px;margin-top:10px;max-width:420px"><div id="meter" style="height:6px;width:0;background:#4caf50;border-radius:3px"></div></div>
-<div id="stats" style="margin-top:8px;color:#9f9"></div>
-<div id="warn" style="margin-top:4px;color:#ff5252;font-weight:bold"></div>
+<div style="position:fixed;left:50%;bottom:64px;transform:translateX(-50%);height:4px;width:min(320px,70vw);background:rgba(255,255,255,.2);border-radius:2px"><div id="meter" style="height:4px;width:0;background:#4caf50;border-radius:2px"></div></div>
+<div id="stats" style="color:#9f9"></div>
+<div id="warn" style="color:#ff5252;font-weight:bold"></div>
 <div id="status">Tekan “Nyalakan kamera”, lalu izinkan kamera dan mikrofon.</div>
 <div id="darkOverlay" style="display:none;position:fixed;inset:0;background:#000;z-index:99;color:#222;align-items:center;justify-content:center;font-size:14px">Ketuk untuk menyalakan layar</div>
 <script>
@@ -639,12 +643,67 @@ function programState() {
   };
 }
 
+
+// Keluaran per kamera untuk OBS: tiap slot dibuatkan HLS di /cam/N.m3u8.
+// HP tetap mengirim sekali ke server; OBS mengambil dari server, bukan dari HP.
+const HLS_DIR = '/tmp/livecloud-hls';
+function hlsDir(slot) { return HLS_DIR + '/cam' + slot; }
+function startCamHls(slot) {
+  const cam = cams.get(slot);
+  if (!cam) return;
+  stopCamHls(cam);
+  fs.mkdirSync(hlsDir(slot), { recursive: true });
+  for (const f of fs.readdirSync(hlsDir(slot))) {
+    try { fs.unlinkSync(hlsDir(slot) + '/' + f); } catch (_) {}
+  }
+  const args = ['-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts',
+    '-analyzeduration', '3000000', '-probesize', '3000000', '-i', 'pipe:0',
+    '-map', '0:v:0', '-map', '0:a?',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'high',
+    '-b:v', '2500k', '-maxrate', '2500k', '-bufsize', '2500k',
+    '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    '-f', 'hls', '-hls_time', '1', '-hls_list_size', '4',
+    '-hls_flags', 'delete_segments+omit_endlist',
+    '-hls_segment_filename', hlsDir(slot) + '/seg%05d.ts',
+    hlsDir(slot) + '/index.m3u8'];
+  cam.hls = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+  cam.hls.stdin.on('error', () => {});
+  cam.hls.stderr.on('data', chunk => process.stderr.write('[cam' + slot + ' hls] ' + chunk));
+  cam.hls.on('close', () => { if (cam.hls) cam.hls = null; });
+}
+function stopCamHls(cam) {
+  if (cam && cam.hls && !cam.hls.killed) {
+    try { cam.hls.stdin.end(); } catch (_) {}
+    const ff = cam.hls;
+    setTimeout(() => { if (!ff.killed) ff.kill('SIGTERM'); }, 1000).unref();
+  }
+  if (cam) cam.hls = null;
+}
+function fallbackAfterCamLoss(lostSlot) {
+  if (!program.running || program.layout === 'scene') return;
+  const wasUsed = program.main === lostSlot || program.mic === lostSlot ||
+    ['pip', 'side', 'grid'].includes(program.layout);
+  if (!wasUsed) return;
+  const online = onlineSlots();
+  if (online.length) {
+    program.main = online[0];
+    if (program.mic === lostSlot) program.mic = online[0];
+    if (program.layout !== 'full') program.layout = 'full';
+    console.log('Kamera', lostSlot, 'putus, program pindah ke kamera', program.main);
+  } else {
+    program.layout = 'scene';
+    console.log('Semua kamera putus, program pindah ke scene Segera kembali');
+  }
+  startProgram();
+}
+
 const controlPage = `<!doctype html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kontrol Switcher</title>
 <style>
- body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:12px}
+ *{box-sizing:border-box} body{font-family:system-ui,sans-serif;background:#0b0e13;color:#eee;margin:0;padding:10px}
  .stage{display:grid;grid-template-columns:1fr 1fr;gap:10px}
  .monitor{background:#000;border-radius:10px;overflow:hidden;border:3px solid #333}
  .monitor.program{border-color:#e33}.monitor.preview{border-color:#2e7d32}
@@ -656,7 +715,7 @@ const controlPage = `<!doctype html>
  .cam.onair{border-color:#e33}.cam.picked{border-color:#2e7d32}.cam.off{opacity:.4}
  .cam div{padding:4px;font-size:12px}
  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
- button,select{height:42px;border:0;border-radius:21px;background:#333;color:#fff;padding:0 16px;cursor:pointer;font-size:14px}
+ button,select{height:32px;border:0;border-radius:16px;background:rgba(255,255,255,.1);color:#fff;padding:0 12px;cursor:pointer;font-size:13px}
  button.active{background:#1565c0} #cut{background:#2e7d32;font-weight:bold}
  #go{background:#e33;font-weight:bold} #stop{background:#555}
  @media (max-width:700px){
@@ -668,7 +727,7 @@ const controlPage = `<!doctype html>
 </style></head><body>
 <h2 style="margin:4px 0">Kontrol Switcher</h2>
 <div class="stage">
- <div class="monitor program"><img id="programImg"><div>PROGRAM · <span id="programLabel">-</span></div></div>
+ <div class="monitor program"><video id="programVideo" autoplay muted playsinline style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#222"></video><img id="programImg" style="display:none"><div>PROGRAM · <span id="programLabel">-</span></div></div>
  <div class="monitor preview"><img id="previewImg"><div>PREVIEW · <span id="previewLabel">-</span></div></div>
 </div>
 <div class="cams" id="cams"></div>
@@ -724,6 +783,14 @@ async function refresh() {
   }
   const snap = slot => { const c = state.cams.find(c => c.slot === slot); return c && c.snapshot ? c.snapshot : ''; };
   $('programImg').src = snap(p.main);
+  const pv = $('programVideo');
+  if (p.running && pv.canPlayType('application/vnd.apple.mpegurl')) {
+    const src = '/cam/' + p.main + '.m3u8?token=' + encodeURIComponent(token);
+    if (pv.dataset.src !== src) { pv.dataset.src = src; pv.src = src; pv.play().catch(()=>{}); }
+    pv.style.display = 'block'; $('programImg').style.display = 'none';
+  } else {
+    pv.style.display = 'none'; $('programImg').style.display = 'block';
+  }
   $('previewImg').src = snap(picked);
   $('programLabel').textContent = (p.running ? 'LIVE · ' : '') + p.layout + ' · kamera ' + p.main;
   $('previewLabel').textContent = 'kamera ' + picked;
@@ -795,6 +862,41 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+
+  const camMatch = url.pathname.match(/^\/cam\/([1-5])\.m3u8$/);
+  const segMatch = url.pathname.match(/^\/cam\/([1-5])\/(seg\d+\.ts)$/);
+  if (camMatch || segMatch) {
+    if (!tokenMatches(url.searchParams.get('token'))) {
+      res.writeHead(401, { 'Content-Type': 'text/plain' });
+      res.end('token salah\n');
+      return;
+    }
+    const slot = Number((camMatch || segMatch)[1]);
+    if (camMatch) {
+      let playlist;
+      try { playlist = fs.readFileSync(hlsDir(slot) + '/index.m3u8', 'utf8'); }
+      catch (_) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('kamera belum online\n');
+        return;
+      }
+      const tok = encodeURIComponent(url.searchParams.get('token'));
+      playlist = playlist.split('\n').map(line =>
+        line.endsWith('.ts') ? '/cam/' + slot + '/' + line + '?token=' + tok : line).join('\n');
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+      res.end(playlist);
+      return;
+    }
+    try {
+      const data = fs.readFileSync(hlsDir(slot) + '/' + segMatch[2]);
+      res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store' });
+      res.end(data);
+    } catch (_) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('segmen tidak ada\n');
+    }
+    return;
+  }
   if (url.pathname === '/status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
@@ -841,6 +943,7 @@ wss.on('connection', ws => {
   ws.on('message', (data, isBinary) => {
     if (isBinary) {
       const cam = slot && cams.get(slot);
+      if (cam && cam.hls && cam.hls.stdin.writable) cam.hls.stdin.write(data);
       if (cam && cam.accepting && cam.writer && cam.writer.writable) cam.writer.write(data);
       return;
     }
@@ -850,7 +953,9 @@ wss.on('connection', ws => {
       slot = Math.min(5, Math.max(1, Number(msg.slot) || 1));
       const old = cams.get(slot);
       if (old && old.ws !== ws) { try { old.ws.close(1012, 'slot dipakai HP lain'); } catch (_) {} }
-      cams.set(slot, { ws, mime: msg.mimeType || '', snapshot: old ? old.snapshot : null, writer: null, accepting: false, lastSeen: Date.now() });
+      if (old) stopCamHls(old);
+      cams.set(slot, { ws, mime: msg.mimeType || '', snapshot: old ? old.snapshot : null, writer: null, accepting: false, hls: null, lastSeen: Date.now() });
+      startCamHls(slot);
       ws.send('Masuk slot kamera ' + slot + '. Atur live dari halaman /kontrol.');
       console.log('Kamera slot', slot, 'online. Online:', onlineSlots().join(','));
       return;
@@ -863,6 +968,7 @@ wss.on('connection', ws => {
     }
     if (msg.type === 'header' && slot && cams.has(slot)) {
       cams.get(slot).accepting = true;
+      startCamHls(slot);
       return;
     }
     if (msg.type === 'scene' && program.running) {
@@ -874,7 +980,9 @@ wss.on('connection', ws => {
     if (slot && cams.get(slot) && cams.get(slot).ws === ws) {
       const cam = cams.get(slot);
       if (cam.writer) { try { cam.writer.destroy(); } catch (_) {} }
+      stopCamHls(cam);
       cams.delete(slot);
+      fallbackAfterCamLoss(slot);
       console.log('Kamera slot', slot, 'keluar. Online:', onlineSlots().join(',') || '-');
     }
   };
