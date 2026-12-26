@@ -1,0 +1,1 @@
+{"description":"Dashboard/auth companion for MediaMTX camera relay; no external dependencies.","engines":{"node":">=20"},"main":"server.js","name":"live-cloud-relay-dashboard","private":true,"scripts":{"check":"node --check server.js","start":"node server.js"},"version":"1.0.0"}

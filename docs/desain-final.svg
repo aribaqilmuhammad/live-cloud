@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760">
+<rect width="1400" height="760" fill="#0a0d14"/>
+<style>text{font-family:Arial,sans-serif;fill:#eef2f7}.small{fill:#aeb9c8;font-size:24px}.title{font-size:42px;font-weight:700}.box{font-size:30px;font-weight:700}</style>
+<text x="60" y="70" class="title">Live Cloud All-Device</text>
+<text x="60" y="112" class="small">VPS hanya jembatan kamera · Pengaturan live di switcher atau OBS</text>
+<g stroke-width="3">
+<rect x="60" y="180" width="300" height="420" rx="22" fill="#14241f" stroke="#4ade80"/>
+<rect x="460" y="180" width="300" height="420" rx="22" fill="#111c2d" stroke="#38bdf8"/>
+<rect x="860" y="180" width="220" height="420" rx="22" fill="#14241f" stroke="#4ade80"/>
+<rect x="1140" y="180" width="200" height="190" rx="22" fill="#2a1f12" stroke="#fbbf24"/>
+<rect x="1140" y="410" width="200" height="190" rx="22" fill="#122335" stroke="#38bdf8"/>
+</g>
+<text x="210" y="235" text-anchor="middle" class="box">Semua Device</text>
+<text x="210" y="300" text-anchor="middle" class="small">HP browser</text>
+<text x="210" y="350" text-anchor="middle" class="small">HP aplikasi</text>
+<text x="210" y="400" text-anchor="middle" class="small">Kamera profesional</text>
+<text x="210" y="450" text-anchor="middle" class="small">Drone / action cam</text>
+<text x="210" y="500" text-anchor="middle" class="small">OBS sumber</text>
+<text x="610" y="235" text-anchor="middle" class="box">VPS Relay</text>
+<text x="610" y="300" text-anchor="middle" class="small">WebRTC / WHIP</text>
+<text x="610" y="350" text-anchor="middle" class="small">SRT / SRTLA</text>
+<text x="610" y="400" text-anchor="middle" class="small">RTMP / RTSP</text>
+<text x="610" y="480" text-anchor="middle" class="small">Tidak menyimpan</text>
+<text x="610" y="520" text-anchor="middle" class="small">tujuan / stream key</text>
+<text x="970" y="235" text-anchor="middle" class="box">Link Kamera</text>
+<text x="970" y="310" text-anchor="middle" class="small">cam1</text>
+<text x="970" y="360" text-anchor="middle" class="small">cam2</text>
+<text x="970" y="410" text-anchor="middle" class="small">cam3 ...</text>
+<text x="970" y="490" text-anchor="middle" class="small">WHEP · SRT</text>
+<text x="970" y="530" text-anchor="middle" class="small">RTSP · HLS</text>
+<text x="1240" y="260" text-anchor="middle" class="box">Switcher</text>
+<text x="1240" y="320" text-anchor="middle" class="small">layout · ornamen</text>
+<text x="1240" y="490" text-anchor="middle" class="box">OBS</text>
+<text x="1240" y="550" text-anchor="middle" class="small">scene · plugin</text>
+<g stroke="#7dd3fc" stroke-width="6"><path d="M360 390 H445"/><path d="M760 390 H845"/><path d="M1080 330 L1125 280"/><path d="M1080 470 L1125 500"/></g>
+<text x="60" y="690" class="small">Switcher atau OBS mengirim hasil akhir ke YouTube / Facebook / TikTok / Instagram.</text>
+</svg>

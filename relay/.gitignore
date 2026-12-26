@@ -1,0 +1,3 @@
+# Settings berisi hash password admin + kredensial publish/read relay.
+data/
+*.log

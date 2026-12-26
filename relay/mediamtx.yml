@@ -1,0 +1,73 @@
+# Live Cloud Relay — MediaMTX hanya jembatan kamera.
+# Tidak ada tujuan YouTube/medsos, layout, ornamen, atau stream key platform di sini.
+# Kredensial publish/read tiap kamera divalidasi dashboard relay lewat /auth.
+
+logLevel: info
+logDestinations: [stdout]
+
+# Authentication: dashboard Node di localhost memegang settings.json.
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8899/auth
+# API hanya bind localhost di bawah, jadi tidak perlu auth HTTP untuk api/metrics/pprof.
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+# Control API hanya lokal; dashboard membaca status online dari sini.
+api: yes
+apiAddress: 127.0.0.1:9997
+metrics: no
+metricsAddress: 127.0.0.1:9998
+pprof: no
+pprofAddress: 127.0.0.1:9999
+playback: no
+moq: no
+
+# RTSP read/publish. TCP saja agar tidak perlu membuka range RTP UDP.
+rtsp: yes
+rtspTransports: [tcp]
+rtspAddress: :8554
+rtspEncryption: "no"
+rtspAuthMethods: [basic]
+
+# RTMP publish/read.
+rtmp: yes
+rtmpAddress: :1935
+rtmpEncryption: "no"
+
+# HLS read. Di belakang Caddy, path /hls/* diteruskan ke port ini.
+hls: yes
+hlsAddress: :8888
+hlsEncryption: no
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+hlsAllowOrigins: ['*']
+
+# WebRTC WHIP publish / WHEP read.
+# Signaling HTTP di 8889 (atau /webrtc/* via Caddy), media UDP mux di 8189.
+webrtc: yes
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcAllowOrigins: ['*']
+webrtcLocalUDPAddress: :8189
+# Bila VPS di belakang NAT dan kandidat ICE salah, isi IP/domain publik di sini,
+# contoh: webrtcAdditionalHosts: [relay.example.com]
+webrtcAdditionalHosts: []
+webrtcICEServers2:
+  - url: stun:stun.l.google.com:19302
+
+# SRT publish/read. SRTLA opsional meneruskan streamid yang sama ke port ini.
+srt: yes
+srtAddress: :8890
+
+pathDefaults:
+  source: publisher
+  record: no
+
+paths:
+  # Slug aman yang sama dengan validasi dashboard: cam1-cam10 dan custom slug.
+  "~^[a-z0-9][a-z0-9_-]{0,31}$":
+    source: publisher

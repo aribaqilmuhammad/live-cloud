@@ -1,0 +1,22 @@
+# Contoh HTTPS untuk relay. Ganti relay.example.com dengan domain VPS kamu,
+# lalu arahkan DNS A/AAAA domain itu ke VPS sebelum menjalankan Caddy.
+#
+# Dashboard tetap localhost:8899. WHIP/WHEP dan HLS diberi prefix agar satu
+# domain HTTPS bisa dipakai halaman /kamera dan link read switcher.
+# Media WebRTC tetap UDP langsung ke VPS port 8189, bukan lewat Caddy.
+
+relay.example.com {
+	encode zstd gzip
+
+	handle_path /webrtc/* {
+		reverse_proxy 127.0.0.1:8889
+	}
+
+	handle_path /hls/* {
+		reverse_proxy 127.0.0.1:8888
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8899
+	}
+}

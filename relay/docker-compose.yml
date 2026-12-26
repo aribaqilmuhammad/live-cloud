@@ -1,0 +1,44 @@
+# Live Cloud Relay: MediaMTX + dashboard auth/settings.
+# network_mode: host dipakai agar WebRTC/SRT UDP dan auth/API localhost sederhana.
+# Karena itu port di bawah langsung terbuka di host; atur firewall VPS.
+# Dashboard dan MediaMTX API tetap bind 127.0.0.1, akses publik lewat Caddy.
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # Bootstrap saja. Pengaturan harian ada di dashboard -> data/settings.json.
+      RELAY_HOST: 127.0.0.1
+      RELAY_PORT: "8899"
+      RELAY_DATA_DIR: /app/data
+      MEDIAMTX_API_URL: http://127.0.0.1:9997
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - mediamtx
+
+  # Opsional: bonding SRTLA. Jalankan dengan:
+  #   docker compose --profile srtla up -d --build
+  # Encoder memakai srtla://HOST:5000?streamid=publish:cam1:pub_cam1:PASSWORD
+  # srtla_rec meneruskan streamid yang sama sebagai SRT biasa ke MediaMTX :8890.
+  srtla:
+    profiles: ["srtla"]
+    build:
+      context: ./srtla
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    command: ["--srtla_port", "5000", "--srt_hostname", "127.0.0.1", "--srt_port", "8890"]
+    depends_on:
+      - mediamtx

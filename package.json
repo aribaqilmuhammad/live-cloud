@@ -1,1 +1,11 @@
-{"dependencies":{"ws":"^8.18.0"},"description":"Kamera HP browser -> WebSocket -> ffmpeg -> YouTube RTMP","main":"server.js","name":"live-cloud-altare","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
+{
+  "name": "live-cloud",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Relay kamera all-device + aplikasi switcher terpisah; OBS bisa memakai link kamera yang sama",
+  "scripts": {
+    "relay": "node relay/server.js",
+    "switcher": "node switcher/server.js",
+    "check": "node --check relay/server.js && node --check switcher/server.js"
+  }
+}

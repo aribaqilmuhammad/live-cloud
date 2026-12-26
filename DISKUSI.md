@@ -145,3 +145,24 @@ kembali ke kamera saat ada yang online lagi. Upload tersimpan di
 dengan kamera palsu: ornamen+efek terbukti ada di frame output, fallback
 semua kamera putus ke iklan dan kembali lagi jalan. Belum diuji HP
 beneran, belum dipasang ke VPS.
+
+## Desain final all-device (26 Desember 2026 malam)
+
+Arib mengoreksi arsitektur: pengaturan tidak lagi di `.env`, dan VPS tidak
+menjadi ruang produksi. Pembagian final:
+
+- **VPS relay hanya jembatan kamera.** Semua device masuk lewat protokol yang
+  sesuai: HP browser WebRTC/WHIP, HP aplikasi SRT/SRTLA, kamera profesional
+  lewat encoder SRT, drone/action cam/OBS sumber lewat RTMP/SRT/RTSP.
+- Relay menyediakan **link read tiap kamera** (WHEP, SRT, RTSP, HLS, RTMP)
+  dengan kredensial publish/read terpisah per kamera.
+- **Switcher buatan sendiri atau OBS** memasukkan link kamera tersebut dan
+  memegang layout, ornamen, efek, iklan, tujuan live, serta stream key.
+- Pengaturan harian relay dan switcher dilakukan dari UI masing-masing dan
+  disimpan di `data/settings.json` mode 600, bukan `.env`.
+- Implementasi lama WebSocket satu file dipindah ke `legacy/` sebagai
+  cadangan. Desain final dibangun di `relay/` dan `switcher/`.
+- Uji lokal end-to-end dengan MediaMTX asli lolos untuk publish RTMP + RTSP,
+  read RTSP/HLS, lalu switcher mengambil dua kamera relay layout PiP ke output
+  H.264 720p + AAC. Belum dipasang ke VPS dan belum diuji HP/kamera/OBS
+  beneran atau bonding SRTLA.
