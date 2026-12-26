@@ -367,7 +367,7 @@ ${csrf}
   code{display:block;overflow:auto;white-space:nowrap;background:#080d15;border:1px solid #1d293a;border-radius:9px;padding:8px 10px;color:#c7e7ff;font-size:12px}
   details{margin-top:12px}summary{cursor:pointer;color:var(--accent)}.notice{border:1px solid #155e75;background:#082f3d;border-radius:12px;padding:12px 14px;margin:14px 0}
   .error{border-color:#7f1d2d;background:#2b0d16}.auth{max-width:440px;margin:8vh auto}.check{display:flex;gap:9px;align-items:center;margin-top:14px}.check input{width:auto}
-  .toolbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:14px}.statusline{min-height:24px;color:var(--muted);font-size:13px}
+  .quick{border:1px solid #155e75;background:#082f3d;border-radius:12px;padding:12px;margin:12px 0}.quick h4{margin:0 0 6px}.quick .row{margin-top:8px}.toolbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:14px}.statusline{min-height:24px;color:var(--muted);font-size:13px}
   video{width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;object-fit:cover}.camera-shell{max-width:980px;margin:auto}
   @media(max-width:640px){main{padding:16px 12px 36px}.grid{grid-template-columns:1fr}.linkrow{grid-template-columns:1fr}}
 </style>
@@ -422,7 +422,18 @@ function dashboardPage(session) {
         <button class="small rotate" data-slug="${escapeHtml(camera.slug)}" data-kind="read">Rotate read</button>
         ${camera.custom ? `<button class="small danger delete-camera" data-slug="${escapeHtml(camera.slug)}">Hapus</button>` : ''}
       </div>
-      <details><summary>Link publish & read</summary>${linkHtml}</details>
+      <section class="quick">
+        <h4>Sambungkan cepat</h4>
+        <div class="muted">HP: salin link kamera, buka di HP, lalu tempel password HP. OBS/Switcher: salin link OBS atau password read.</div>
+        <div class="row">
+          <button class="small primary copy" data-copy-path="/kamera?cam=${encodeURIComponent(camera.slug)}">Salin link kamera HP</button>
+          <button class="small primary copy" data-copy="${escapeHtml(camera.publish.pass)}">Salin password HP</button>
+          <button class="small copy" data-copy="${escapeHtml(links.find((link) => link.label.startsWith('RTSP read')).value)}">Salin link OBS (RTSP)</button>
+          <button class="small copy" data-copy="${escapeHtml(links.find((link) => link.label.startsWith('HLS read')).value)}">Salin link OBS (HLS)</button>
+          <button class="small copy" data-copy="${escapeHtml(camera.read.pass)}">Salin password OBS/Switcher</button>
+        </div>
+      </section>
+      <details><summary>Link publish & read lengkap</summary>${linkHtml}</details>
     </article>`;
   }).join('');
 
@@ -491,11 +502,28 @@ function dashboardPage(session) {
       await api('/logout', {method:'POST', body:'{}'});
       location.href = '/login';
     });
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        return ok;
+      }
+    }
     document.querySelectorAll('.copy').forEach(function(button) {
       button.addEventListener('click', async function() {
-        await navigator.clipboard.writeText(button.dataset.copy);
-        const old = button.textContent; button.textContent = 'Tersalin';
-        setTimeout(function(){ button.textContent = old; }, 1200);
+        const text = button.dataset.copyPath ? (location.origin + button.dataset.copyPath) : button.dataset.copy;
+        const ok = await copyText(text);
+        const old = button.textContent; button.textContent = ok ? 'Tersalin' : 'Gagal menyalin';
+        setTimeout(function(){ button.textContent = old; }, 1400);
       });
     });
     document.querySelectorAll('.rotate').forEach(function(button) {
@@ -566,8 +594,8 @@ function cameraPage(session, selected) {
       <select id="camera">${options}</select>
       <label for="customSlug">Slug custom (opsional, mengalahkan pilihan di atas)</label>
       <input id="customSlug" placeholder="panggung" pattern="[a-z0-9][a-z0-9_-]{0,31}">
-      <label for="publishPass">Publish password ${session ? '(boleh kosong bila login admin; diambil otomatis)' : '(salin dari dashboard relay)'}</label>
-      <input id="publishPass" type="password" autocomplete="off" placeholder="Publish password kamera">
+      <label for="publishPass">Password HP ${session ? '(boleh kosong bila login admin; diambil otomatis)' : '(tempel dari tombol Salin password HP di dashboard)'}</label>
+      <input id="publishPass" type="password" autocomplete="off" placeholder="Tempel password HP di sini">
       <div class="row" style="margin-top:14px">
         <button id="enable" class="primary">Nyalakan kamera</button>
         <button id="flip">Balik kamera</button>
@@ -667,6 +695,7 @@ function cameraPage(session, selected) {
       pc.onconnectionstatechange = function() {
         setState(pc.connectionState, pc.connectionState === 'connected' ? 'online' : pc.connectionState === 'failed' ? 'offline' : 'unknown');
         if (pc.connectionState === 'connected') setHint('Publish jalan ke slot ' + cameraSlug + '. Switcher/OBS sekarang bisa mengambil link read kamera ini.');
+        if (pc.connectionState === 'failed') setHint('Gagal menyambungkan gambar WebRTC. Pastikan HP dan laptop satu Wi-Fi, lalu coba publish lagi. Bila tetap gagal, Wi-Fi mungkin memblokir UDP antar-device.');
       };
       const videoTrack = stream.getVideoTracks()[0];
       const audioTrack = stream.getAudioTracks()[0];
@@ -710,7 +739,7 @@ function cameraPage(session, selected) {
       report.forEach(function(item){ if (item.type === 'outbound-rtp') bytes += item.bytesSent || 0; });
       document.getElementById('stats').textContent = 'Terkirim dari HP: ' + (bytes / 1024 / 1024).toFixed(2) + ' MB · Mic: ' + (muted ? 'mute' : 'nyala');
     }
-    async function stopPublish() {
+    async function stopPublish(errorMessage) {
       if (statsTimer) clearInterval(statsTimer);
       statsTimer = null;
       if (whipLocation) {
@@ -732,7 +761,7 @@ function cameraPage(session, selected) {
       document.getElementById('customSlug').disabled = false;
       document.getElementById('stats').textContent = '';
       setState('berhenti', 'offline');
-      setHint('Publish berhenti. Kamera masih menyala untuk pratinjau.');
+      setHint(errorMessage ? ('Gagal publish: ' + errorMessage + ' Kamera masih menyala untuk pratinjau.') : 'Publish berhenti. Kamera masih menyala untuk pratinjau.');
     }
     document.getElementById('enable').addEventListener('click', function(){ enableCamera().catch(function(e){ setHint(e.message); setState('gagal kamera', 'offline'); }); });
     document.getElementById('flip').addEventListener('click', function() {
@@ -751,7 +780,7 @@ function cameraPage(session, selected) {
         if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
       } catch (_) { setHint('Putar HP ke landscape secara manual.'); }
     });
-    document.getElementById('start').addEventListener('click', function(){ startPublish().catch(function(e){ setHint(e.message); setState('gagal publish', 'offline'); stopPublish(); }); });
+    document.getElementById('start').addEventListener('click', function(){ startPublish().catch(function(e){ setState('gagal publish', 'offline'); stopPublish(e.message); }); });
     document.getElementById('stop').addEventListener('click', function(){ stopPublish(); });
     window.addEventListener('beforeunload', function(){ if (pc) pc.close(); });
   </script>`;
